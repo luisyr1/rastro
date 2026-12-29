@@ -1,0 +1,658 @@
+import { ListView } from "std-widgets.slint";
+
+export struct FileItem {
+    name: string,
+    size-label: string,
+    checked: bool,
+    confidence: string,
+    level: string,
+    has-thumb: bool,
+    thumb: image,
+}
+
+component Check inherits Rectangle {
+    in property <bool> on;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: on ? #0146d2 : #ffffff;
+    border-width: 1.5px;
+    border-color: on ? #0146d2 : #c5cad3;
+    Text {
+        text: "✓";
+        color: #ffffff;
+        font-size: 12px;
+        font-weight: 700;
+        visible: root.on;
+        width: 100%;
+        height: 100%;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component Dot inherits Rectangle {
+    in property <string> level;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: level == "alta" ? #1f9d55 : level == "media" ? #e08600 : #c5cad3;
+}
+
+component NavItem inherits Rectangle {
+    in property <string> label;
+    in property <string> count;
+    in property <bool> active;
+    callback clicked();
+    height: 36px;
+    border-radius: 8px;
+    background: active ? #d6e7fb : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        alignment: center;
+        Text {
+            text: label;
+            font-size: 14px;
+            font-weight: active ? 600 : 400;
+            color: active ? #0146d2 : #2c3138;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Text {
+            text: count;
+            font-size: 13px;
+            color: active ? #0146d2 : #8b919c;
+            vertical-alignment: center;
+        }
+    }
+    area := TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
+component Meta inherits VerticalLayout {
+    in property <string> k;
+    in property <string> v;
+    vertical-stretch: 0;
+    spacing: 0;
+    HorizontalLayout {
+        padding-top: 9px;
+        padding-bottom: 9px;
+        Text { text: k; color: #6b7280; font-size: 13px; }
+        Rectangle { horizontal-stretch: 1; }
+        Text { text: v; color: #1c1f24; font-size: 13px; }
+    }
+    Rectangle { height: 1px; background: #eceff3; }
+}
+
+component Action inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: false;
+    callback clicked();
+    height: 38px;
+    border-radius: 8px;
+    background: primary ? #0146d2 : #ffffff;
+    border-width: primary ? 0px : 1px;
+    border-color: #d5dae3;
+    HorizontalLayout {
+        alignment: center;
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            text: label;
+            color: primary ? #ffffff : #1c1f24;
+            font-weight: 600;
+            font-size: 14px;
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+        mouse-cursor: pointer;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Rastro";
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 960px;
+    min-height: 640px;
+    background: #f3f4f8;
+    default-font-family: "Adwaita Sans";
+    default-font-size: 14px;
+
+    in-out property <[FileItem]> files: [];
+    in property <int> current-visible: -1;
+    in property <bool> show-empty: true;
+    in property <bool> scanning: false;
+    in property <bool> can-recover: false;
+    in property <float> progress: 0;
+    in property <string> filter: "all";
+    in property <string> source-title: "Sin origen";
+    in property <string> source-meta: "Elige una carpeta o una imagen";
+    in property <string> empty-title: "Elige qué analizar";
+    in property <string> empty-body: "Una carpeta o una imagen de disco. El origen no se modifica.";
+    in property <string> breadcrumb: "";
+    in property <string> footer-left: "Nada seleccionado";
+    in property <string> button-label: "Recuperar";
+    in property <string> error: "";
+    in property <string> count-all: "0";
+    in property <string> count-image: "0";
+    in property <string> count-video: "0";
+    in property <string> count-document: "0";
+    in property <string> count-audio: "0";
+    in property <string> count-other: "0";
+    in property <image> preview;
+    in property <bool> has-preview: false;
+    in property <string> preview-name: "";
+    in property <string> preview-size: "—";
+    in property <string> preview-dims: "—";
+    in property <string> preview-date: "—";
+    in property <string> preview-confidence: "—";
+    in property <string> preview-level: "";
+
+    callback startup();
+    callback open-folder();
+    callback open-image();
+    callback set-filter(string);
+    callback toggle(int);
+    callback activate(int);
+    callback recover();
+    callback back();
+    callback step(int);
+    callback toggle-current();
+    callback query-edited(string);
+
+    public function reveal(index: int) {
+        if (index < 0) { return; }
+        file-list.ensure-row-visible(index, ScrollBehavior.instant);
+    }
+
+    VerticalLayout {
+        padding: 0;
+        spacing: 0;
+
+        Rectangle {
+            height: 56px;
+            background: #f3f4f8;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 16px;
+                spacing: 10px;
+                alignment: center;
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 8px;
+                    TouchArea {
+                        clicked => { root.back(); }
+                        mouse-cursor: pointer;
+                    }
+                    Text {
+                        text: "‹";
+                        font-size: 22px;
+                        color: #5c6570;
+                        width: 100%;
+                        height: 100%;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle {
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 8px;
+                    background: #0146d2;
+                    Text {
+                        text: "→";
+                        color: #ffffff;
+                        font-size: 16px;
+                        font-weight: 700;
+                        width: 100%;
+                        height: 100%;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: "Rastro";
+                    font-size: 16px;
+                    font-weight: 700;
+                    color: #1c1f24;
+                    vertical-alignment: center;
+                }
+                Rectangle { width: 18px; }
+                Text {
+                    text: root.scanning ? "Analizando…" : "Resultados del análisis";
+                    font-size: 20px;
+                    font-weight: 700;
+                    color: #1c1f24;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Rectangle {
+                    width: 220px;
+                    height: 34px;
+                    border-radius: 8px;
+                    background: #ffffff;
+                    border-width: 1px;
+                    border-color: #e1e5ee;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 6px;
+                        alignment: center;
+                        Text {
+                            text: "Buscar";
+                            color: #8b919c;
+                            font-size: 13px;
+                            vertical-alignment: center;
+                        }
+                        search := TextInput {
+                            single-line: true;
+                            horizontal-stretch: 1;
+                            font-size: 14px;
+                            edited => { root.query-edited(self.text); }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                y: 54px;
+                height: 2px;
+                width: root.scanning ? root.progress * parent.width : 0px;
+                background: #0146d2;
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            height: root.error == "" ? 0px : 28px;
+            Text {
+                text: root.error;
+                visible: root.error != "";
+                color: #9a3412;
+                font-size: 13px;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 0;
+            Rectangle {
+                preferred-width: 252px;
+                min-width: 220px;
+                horizontal-stretch: 0;
+                background: #e4e9f2;
+                VerticalLayout {
+                    padding-top: 18px;
+                    padding-right: 14px;
+                    padding-bottom: 12px;
+                    padding-left: 14px;
+                    spacing: 4px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        padding-bottom: 14px;
+                        alignment: center;
+                        Rectangle {
+                            width: 36px;
+                            height: 44px;
+                            border-radius: 5px;
+                            background: #2a2e33;
+                            Rectangle {
+                                y: 30px;
+                                height: 14px;
+                                width: 36px;
+                                background: #3d434a;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: root.source-title;
+                                font-weight: 700;
+                                font-size: 15px;
+                                color: #1c1f24;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.source-meta;
+                                font-size: 12px;
+                                color: #6b7280;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                    Text {
+                        text: "Por tipo";
+                        font-size: 12px;
+                        color: #8b919c;
+                        font-weight: 600;
+                        height: 28px;
+                        vertical-alignment: center;
+                    }
+                    NavItem { label: "Todos"; count: root.count-all; active: root.filter == "all"; clicked => { root.set-filter("all"); } }
+                    NavItem { label: "Imágenes"; count: root.count-image; active: root.filter == "image"; clicked => { root.set-filter("image"); } }
+                    NavItem { label: "Vídeos"; count: root.count-video; active: root.filter == "video"; clicked => { root.set-filter("video"); } }
+                    NavItem { label: "Documentos"; count: root.count-document; active: root.filter == "document"; clicked => { root.set-filter("document"); } }
+                    NavItem { label: "Audio"; count: root.count-audio; active: root.filter == "audio"; clicked => { root.set-filter("audio"); } }
+                    NavItem { label: "Otros"; count: root.count-other; active: root.filter == "other"; clicked => { root.set-filter("other"); } }
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                background: #f3f4f8;
+                VerticalLayout {
+                    padding: 12px;
+                    padding-right: 6px;
+                    Rectangle {
+                        background: #ffffff;
+                        border-radius: 12px;
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            padding: 0;
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 16px;
+                                height: 42px;
+                                alignment: center;
+                                Text {
+                                    text: root.breadcrumb == "" ? " " : root.breadcrumb;
+                                    color: #5c6570;
+                                    font-size: 13px;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Rectangle { height: 1px; background: #eef0f4; }
+                            HorizontalLayout {
+                                visible: !root.show-empty;
+                                padding-left: 12px;
+                                padding-right: 16px;
+                                height: 34px;
+                                spacing: 10px;
+                                Rectangle { width: 84px; }
+                                Text { text: "Nombre"; color: #8b919c; font-size: 12px; horizontal-stretch: 1; vertical-alignment: center; }
+                                Text { text: "Tamaño"; color: #8b919c; font-size: 12px; width: 84px; horizontal-alignment: right; vertical-alignment: center; }
+                                Text { text: "Estado"; color: #8b919c; font-size: 12px; width: 72px; horizontal-alignment: right; vertical-alignment: center; }
+                            }
+                            Rectangle {
+                                vertical-stretch: 1;
+                                file-list := ListView {
+                                    visible: !root.show-empty;
+                                    width: 100%;
+                                    height: 100%;
+                                    for file[idx] in root.files: Rectangle {
+                                        width: parent.width;
+                                        height: 52px;
+                                        background: idx == root.current-visible ? #e5f1fc : ta.has-hover ? #f7f9fc : #ffffff;
+                                        ta := TouchArea {
+                                            clicked => { root.activate(idx); }
+                                        }
+                                        HorizontalLayout {
+                                            padding-left: 12px;
+                                            padding-right: 16px;
+                                            spacing: 10px;
+                                            alignment: center;
+                                            check-hit := TouchArea {
+                                                width: 28px;
+                                                height: 28px;
+                                                mouse-cursor: pointer;
+                                                clicked => { root.toggle(idx); }
+                                                Check { on: file.checked; x: 5px; y: 5px; }
+                                            }
+                                            Rectangle {
+                                                width: 46px;
+                                                height: 36px;
+                                                border-radius: 4px;
+                                                background: #eef1f5;
+                                                clip: true;
+                                                Image {
+                                                    source: file.thumb;
+                                                    width: 100%;
+                                                    height: 100%;
+                                                    image-fit: cover;
+                                                    visible: file.has-thumb;
+                                                }
+                                                Text {
+                                                    text: "◻";
+                                                    visible: !file.has-thumb;
+                                                    color: #9aa3af;
+                                                    width: 100%;
+                                                    height: 100%;
+                                                    horizontal-alignment: center;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                            Text {
+                                                text: file.name;
+                                                font-size: 14px;
+                                                color: #1c1f24;
+                                                overflow: elide;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+                                            Text {
+                                                text: file.size-label;
+                                                font-size: 13px;
+                                                color: #4b5563;
+                                                width: 84px;
+                                                horizontal-alignment: right;
+                                                vertical-alignment: center;
+                                            }
+                                            HorizontalLayout {
+                                                width: 72px;
+                                                spacing: 6px;
+                                                alignment: end;
+                                                Dot { level: file.level; }
+                                                Text {
+                                                    text: file.confidence;
+                                                    font-size: 13px;
+                                                    color: #374151;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+                                        }
+                                        Rectangle { y: 51px; height: 1px; width: 100%; background: #f2f4f7; }
+                                    }
+                                }
+                                Rectangle {
+                                    visible: root.show-empty;
+                                    width: 100%;
+                                    height: 100%;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        padding: 32px;
+                                        spacing: 8px;
+                                        Text {
+                                            text: root.empty-title;
+                                            font-size: 22px;
+                                            font-weight: 700;
+                                            color: #1c1f24;
+                                            horizontal-alignment: center;
+                                        }
+                                        Text {
+                                            text: root.empty-body;
+                                            font-size: 14px;
+                                            color: #6b7280;
+                                            wrap: word-wrap;
+                                            horizontal-alignment: center;
+                                            width: 420px;
+                                        }
+                                        HorizontalLayout {
+                                            alignment: center;
+                                            spacing: 10px;
+                                            padding-top: 12px;
+                                            Action { label: "Abrir carpeta"; primary: true; clicked => { root.open-folder(); } }
+                                            Action { label: "Abrir imagen"; clicked => { root.open-image(); } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                preferred-width: 400px;
+                min-width: 300px;
+                horizontal-stretch: 0;
+                background: #f3f4f8;
+                VerticalLayout {
+                    padding: 12px;
+                    padding-left: 6px;
+                    Rectangle {
+                        background: #ffffff;
+                        border-radius: 12px;
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+                            Rectangle {
+                                height: 280px;
+                                border-radius: 8px;
+                                background: #f4f6f8;
+                                clip: true;
+                                Image {
+                                    source: root.preview;
+                                    width: 100%;
+                                    height: 100%;
+                                    image-fit: contain;
+                                    visible: root.has-preview;
+                                }
+                                Text {
+                                    text: root.has-preview ? "" : "Sin vista previa";
+                                    visible: !root.has-preview;
+                                    color: #8b919c;
+                                    width: 100%;
+                                    height: 100%;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: root.preview-name == "" ? "Selecciona un archivo" : root.preview-name;
+                                font-size: 18px;
+                                font-weight: 700;
+                                color: #1c1f24;
+                                overflow: elide;
+                                vertical-stretch: 0;
+                            }
+                            VerticalLayout {
+                                vertical-stretch: 0;
+                                spacing: 0;
+                                Meta { k: "Dimensiones"; v: root.preview-dims; }
+                                Meta { k: "Tamaño"; v: root.preview-size; }
+                                Meta { k: "Fecha"; v: root.preview-date; }
+                                HorizontalLayout {
+                                    vertical-stretch: 0;
+                                    padding-top: 9px;
+                                    padding-bottom: 9px;
+                                    Text { text: "Recuperación estimada"; color: #6b7280; font-size: 13px; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    Dot { level: root.preview-level; }
+                                    Rectangle { width: 6px; }
+                                    Text { text: root.preview-confidence; color: #1c1f24; font-size: 13px; }
+                                }
+                            }
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 64px;
+            background: #f5f6fa;
+            HorizontalLayout {
+                padding-left: 20px;
+                padding-right: 16px;
+                alignment: center;
+                Text {
+                    text: root.footer-left;
+                    color: #1c1f24;
+                    font-size: 14px;
+                    font-weight: 600;
+                    overflow: elide;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    horizontal-stretch: 0;
+                    min-width: 220px;
+                    border-radius: 8px;
+                    background: root.can-recover ? #0146d2 : #c5d4f2;
+                    height: 40px;
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 8px;
+                        alignment: center;
+                        Text { text: "↓"; color: #ffffff; font-size: 16px; font-weight: 700; }
+                        Text {
+                            text: root.button-label;
+                            color: #ffffff;
+                            font-weight: 600;
+                            font-size: 14px;
+                        }
+                    }
+                    TouchArea {
+                        width: 100%;
+                        height: 100%;
+                        enabled: root.can-recover;
+                        clicked => { root.recover(); }
+                        mouse-cursor: pointer;
+                    }
+                }
+            }
+        }
+    }
+
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.modifiers.control && event.text == "o") {
+                root.open-folder();
+                return accept;
+            }
+            if (event.modifiers.control && event.text == "r") {
+                root.recover();
+                return accept;
+            }
+            if (event.text == Key.UpArrow) {
+                root.step(-1);
+                return accept;
+            }
+            if (event.text == Key.DownArrow) {
+                root.step(1);
+                return accept;
+            }
+            if (event.text == " ") {
+                root.toggle-current();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    Timer {
+        interval: 32ms;
+        running: true;
+        triggered => {
+            self.running = false;
+            keys.focus();
+            root.startup();
+        }
+    }
+}

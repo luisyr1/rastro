@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Rastro
+Comment=Recupera archivos sin escribir en el origen
+Exec=rastro
+Icon=rastro
+Terminal=false
+Type=Application
+Categories=Utility;System;
+StartupWMClass=rastro
